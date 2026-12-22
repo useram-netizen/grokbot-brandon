@@ -139,4 +139,46 @@ async function runJessicaTurn({ messages, leadData, toolHandlers }) {
   };
 }
 
-module.exports = { runJessicaTurn, xai, MODEL };
+async function extractRuleFromFeedback({ instruction, imageBase64, mimeType = 'image/png' }) {
+  const userContent = [
+    {
+      type: 'text',
+      text: `You are configuring Jessica, the SMS scheduling assistant for Raz N' Shine.
+The owner gave this feedback: "${instruction}"
+${imageBase64 ? 'A screenshot of the conversation or issue is attached.' : ''}
+Convert this into a concise, clear permanent rule in JSON format:
+{"trigger": "short situation or topic", "rule": "exact instruction on what to do / not do"}
+Return ONLY valid JSON.`,
+    },
+  ];
+
+  if (imageBase64) {
+    userContent.push({
+      type: 'image_url',
+      image_url: { url: `data:${mimeType};base64,${imageBase64}` },
+    });
+  }
+
+  const response = await xai.chat.completions.create({
+    model: MODEL,
+    messages: [{ role: 'user', content: userContent }],
+    temperature: 0.2,
+  });
+
+  const raw = response.choices[0].message.content || '{}';
+  const cleaned = raw.replace(/```json|```/g, '').trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    return {
+      trigger: parsed.trigger || 'Owner feedback',
+      rule: parsed.rule || instruction,
+    };
+  } catch {
+    return {
+      trigger: 'Owner feedback',
+      rule: instruction,
+    };
+  }
+}
+
+module.exports = { runJessicaTurn, extractRuleFromFeedback, xai, MODEL };

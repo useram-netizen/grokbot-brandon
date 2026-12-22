@@ -40,6 +40,19 @@ async function initDb() {
       raw_json JSONB,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS escalations (
+      id SERIAL PRIMARY KEY,
+      conversation_id TEXT NOT NULL,
+      contact_id TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      question TEXT NOT NULL,
+      lead_summary TEXT,
+      owner_answer TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      answered_at TIMESTAMPTZ
+    );
   `);
 }
 
@@ -123,6 +136,36 @@ async function getOAuthToken(provider) {
   return rows[0] || null;
 }
 
+async function deleteRule(id) {
+  await pool.query('DELETE FROM faq_rules WHERE id = $1', [id]);
+}
+
+async function createEscalation({ conversationId, contactId, reason, question, leadSummary }) {
+  const { rows } = await pool.query(
+    `INSERT INTO escalations (conversation_id, contact_id, reason, question, lead_summary)
+     VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+    [conversationId, contactId, reason, question, leadSummary || '']
+  );
+  return rows[0];
+}
+
+async function getPendingEscalations() {
+  const { rows } = await pool.query(
+    `SELECT * FROM escalations WHERE status = 'pending' ORDER BY created_at DESC LIMIT 50`
+  );
+  return rows;
+}
+
+async function answerEscalation(id, ownerAnswer) {
+  const { rows } = await pool.query(
+    `UPDATE escalations
+     SET owner_answer = $2, status = 'answered', answered_at = NOW()
+     WHERE id = $1 RETURNING *`,
+    [id, ownerAnswer]
+  );
+  return rows[0] || null;
+}
+
 module.exports = {
   pool,
   initDb,
@@ -130,6 +173,10 @@ module.exports = {
   upsertConversation,
   getActiveRules,
   addRule,
+  deleteRule,
+  createEscalation,
+  getPendingEscalations,
+  answerEscalation,
   saveOAuthToken,
   getOAuthToken,
 };

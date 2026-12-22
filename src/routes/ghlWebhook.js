@@ -1,7 +1,14 @@
 const express = require('express');
-const { getConversation, upsertConversation } = require('../db');
+const {
+  getConversation,
+  upsertConversation,
+  createEscalation,
+  getPendingEscalations,
+  answerEscalation,
+  addRule,
+} = require('../db');
 const { runJessicaTurn } = require('../services/grok');
-const { getContact, sendMessage, addTag, setContactDnd } = require('../services/ghl');
+const { getContact, sendMessage, addTag, setContactDnd, notifyOwnerPhone } = require('../services/ghl');
 const { getSmartSlots, bookEstimate } = require('../services/markate');
 
 const router = express.Router();
@@ -45,6 +52,12 @@ function extractInboundPayload(body = {}) {
   };
 }
 
+function samePhone(a, b) {
+  const da = String(a || '').replace(/\D/g, '').slice(-10);
+  const dbDigits = String(b || '').replace(/\D/g, '').slice(-10);
+  return da.length === 10 && da === dbDigits;
+}
+
 async function processBufferedMessages(conversationId) {
   const entry = pendingBuffers.get(conversationId);
   if (!entry) return;
@@ -56,6 +69,27 @@ async function processBufferedMessages(conversationId) {
 
   try {
     const contact = await getContact(contactId);
+
+    // If Brandon (owner) is replying to an escalation via SMS
+    if (process.env.OWNER_PHONE && samePhone(contact.phone, process.env.OWNER_PHONE)) {
+      const pending = await getPendingEscalations();
+      if (pending.length > 0) {
+        const latest = pending[0];
+        await answerEscalation(latest.id, combinedText);
+        await addRule({
+          source: 'owner-sms',
+          questionOrTrigger: latest.question,
+          ruleOrAnswer: combinedText,
+        });
+        await sendMessage({
+          contactId,
+          type: 'SMS',
+          message: `Saved to Jessica's memory for "${latest.question}". She'll handle it automatically next time!`,
+        });
+      }
+      return;
+    }
+
     const contactName = `${contact.firstName || ''} ${contact.lastName || ''}`.trim().toLowerCase();
     const tags = Array.isArray(contact.tags) ? contact.tags.map((t) => String(t).toLowerCase()) : [];
 
@@ -118,10 +152,21 @@ async function processBufferedMessages(conversationId) {
           bookedEstimate = true;
           return bookEstimate(args);
         },
-        escalate_to_brandon: async (args) => ({
-          escalated: true,
-          details: args,
-        }),
+        escalate_to_brandon: async ({ reason, question, lead_summary }) => {
+          const esc = await createEscalation({
+            conversationId,
+            contactId,
+            reason: reason || 'Needs owner review',
+            question: question || combinedText,
+            leadSummary: lead_summary || JSON.stringify(leadData),
+          });
+          const alertText = `[Raz N' Shine Bot] Escalation #${esc.id}\nQuestion: ${esc.question}\nReason: ${esc.reason}\nReply here with the answer to save it for future leads.`;
+          const notifyRes = await notifyOwnerPhone({
+            ownerPhone: process.env.OWNER_PHONE,
+            message: alertText,
+          }).catch((e) => ({ sent: false, error: e.message }));
+          return { escalated: true, escalation_id: esc.id, owner_notified: notifyRes };
+        },
       },
     });
 

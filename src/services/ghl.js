@@ -66,9 +66,45 @@ async function setContactDnd(contactId, dnd = true) {
   });
 }
 
+async function notifyOwnerPhone({ ownerPhone, message }) {
+  if (!ownerPhone) return { sent: false, reason: 'OWNER_PHONE not configured' };
+  const cleanDigits = String(ownerPhone).replace(/\D/g, '').slice(-10);
+  if (!cleanDigits) return { sent: false, reason: 'Invalid OWNER_PHONE' };
+
+  const locationId = process.env.GHL_LOCATION_ID;
+  const searchPath = locationId
+    ? `/contacts/?locationId=${encodeURIComponent(locationId)}&query=${encodeURIComponent(cleanDigits)}`
+    : `/contacts/?query=${encodeURIComponent(cleanDigits)}`;
+
+  const searchRes = await ghlRequest(searchPath, { method: 'GET' });
+  let ownerContact = Array.isArray(searchRes.contacts) ? searchRes.contacts[0] : null;
+
+  if (!ownerContact && locationId) {
+    const created = await ghlRequest('/contacts/', {
+      method: 'POST',
+      body: JSON.stringify({
+        locationId,
+        firstName: 'Brandon',
+        lastName: 'Owner',
+        phone: ownerPhone,
+        tags: ['owner-escalation'],
+      }),
+    });
+    ownerContact = created.contact || created;
+  }
+
+  if (!ownerContact || !ownerContact.id) {
+    return { sent: false, reason: 'Owner contact not found in GHL' };
+  }
+
+  await sendMessage({ contactId: ownerContact.id, type: 'SMS', message });
+  return { sent: true, ownerContactId: ownerContact.id };
+}
+
 module.exports = {
   getContact,
   sendMessage,
   addTag,
   setContactDnd,
+  notifyOwnerPhone,
 };

@@ -2,12 +2,13 @@ require('dotenv').config();
 const express = require('express');
 const markateOAuthRoutes = require('./routes/markateOAuth');
 const ghlWebhookRoutes = require('./routes/ghlWebhook');
+const adminRoutes = require('./routes/admin');
 const { initDb, getConversation, upsertConversation } = require('./db');
 const { runJessicaTurn } = require('./services/grok');
 const { getSmartSlots, bookEstimate } = require('./services/markate');
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '15mb' }));
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', service: 'raz-n-shine-grokbot' });
@@ -15,6 +16,7 @@ app.get('/health', (req, res) => {
 
 app.use('/markate/oauth', markateOAuthRoutes);
 app.use('/webhook/ghl', ghlWebhookRoutes);
+app.use('/admin', adminRoutes);
 
 // Local / staging test endpoint for Milestone 1
 app.post('/test/chat', async (req, res) => {
