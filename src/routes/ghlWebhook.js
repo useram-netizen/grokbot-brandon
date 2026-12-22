@@ -42,12 +42,21 @@ function extractInboundPayload(body = {}) {
     (typeof body.message === 'string' ? body.message : body.message && body.message.body) ||
     body.body ||
     '';
+  const rawAttachments = body.attachments || (body.message && body.message.attachments) || [];
+  const attachments = Array.isArray(rawAttachments)
+    ? rawAttachments.filter(Boolean)
+    : String(rawAttachments || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
   const channel = normalizeChannel(body.messageType || body.channel || body.type);
 
   return {
     contactId: contactId ? String(contactId).trim() : null,
     conversationId: conversationId ? String(conversationId).trim() : null,
     messageText: String(rawMessage).trim(),
+    attachments,
     channel,
   };
 }
@@ -194,9 +203,12 @@ async function processBufferedMessages(conversationId) {
 }
 
 router.post('/', (req, res) => {
-  const { contactId, conversationId, messageText, channel } = extractInboundPayload(req.body);
+  const { contactId, conversationId, messageText, attachments, channel } = extractInboundPayload(req.body);
 
-  if (!contactId || !messageText) {
+  const effectiveText = messageText ||
+    (attachments.length > 0 ? `[Customer sent ${attachments.length} photo attachment(s): ${attachments.join(', ')}]` : '');
+
+  if (!contactId || !effectiveText) {
     return res.status(200).json({ ignored: true, reason: 'Missing contactId or messageText' });
   }
 
@@ -206,10 +218,10 @@ router.post('/', (req, res) => {
   const existing = pendingBuffers.get(conversationId);
   if (existing) {
     clearTimeout(existing.timer);
-    existing.texts.push(messageText);
+    existing.texts.push(effectiveText);
   }
 
-  const texts = existing ? existing.texts : [messageText];
+  const texts = existing ? existing.texts : [effectiveText];
   const delayMs = getHumanDelayMs();
   const timer = setTimeout(() => processBufferedMessages(conversationId), delayMs);
 
