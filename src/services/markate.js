@@ -138,6 +138,12 @@ async function listEvents(dateStart, dateEnd) {
   return Array.isArray(data?.events) ? data.events : [];
 }
 
+async function deleteEvent(eventId) {
+  return markateRequest(`/connect/api/v1/events/${encodeURIComponent(eventId)}`, {
+    method: 'DELETE',
+  });
+}
+
 async function getSmartSlots({ address = '', zip = '', preferred_day = '' } = {}) {
   const cleanZip = String(zip || '').trim().slice(0, 5);
   const now = new Date();
@@ -334,6 +340,7 @@ async function bookEstimate({ first_name, last_name, phone, email, address, zip,
 module.exports = {
   getValidAccessToken,
   listEvents,
+  deleteEvent,
   getSmartSlots,
   findOrCreateCustomer,
   bookEstimate,

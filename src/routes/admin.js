@@ -7,7 +7,7 @@ const {
   answerEscalation,
 } = require('../db');
 const { extractRuleFromFeedback } = require('../services/grok');
-const { listEvents } = require('../services/markate');
+const { listEvents, deleteEvent } = require('../services/markate');
 
 const router = express.Router();
 
@@ -417,6 +417,15 @@ router.get('/api/markate/events', async (req, res) => {
   try {
     const events = await listEvents(String(date_start), String(date_end));
     res.json({ count: events.length, events });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/api/markate/events/:id', async (req, res) => {
+  try {
+    const result = await deleteEvent(req.params.id);
+    res.json({ deleted: true, result });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
