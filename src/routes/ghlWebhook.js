@@ -2,6 +2,7 @@ const express = require('express');
 const { getConversation, upsertConversation } = require('../db');
 const { runJessicaTurn } = require('../services/grok');
 const { getContact, sendMessage, addTag, setContactDnd } = require('../services/ghl');
+const { getSmartSlots, bookEstimate } = require('../services/markate');
 
 const router = express.Router();
 
@@ -111,18 +112,11 @@ async function processBufferedMessages(conversationId) {
           leadData = { ...leadData, ...args };
           return { saved: true, leadData };
         },
-        get_smart_slots: async ({ address, zip }) => ({
-          note: 'Mock slots until Milestone 3 Markate live integration',
-          slots: ['Thursday, Dec 24th from 3:30-4:30 PM', 'Friday, Dec 25th from 4:30-5:30 PM'],
-          area_matched: zip || address,
-        }),
+        get_smart_slots: async ({ address, zip, preferred_day }) =>
+          getSmartSlots({ address, zip, preferred_day }),
         book_markate_estimate: async (args) => {
           bookedEstimate = true;
-          return {
-            booked: true,
-            note: 'Mock booking until Milestone 3 Markate live integration',
-            details: args,
-          };
+          return bookEstimate(args);
         },
         escalate_to_brandon: async (args) => ({
           escalated: true,
