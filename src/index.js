@@ -1,6 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const markateOAuthRoutes = require('./routes/markateOAuth');
+const ghlWebhookRoutes = require('./routes/ghlWebhook');
 const { initDb, getConversation, upsertConversation } = require('./db');
 const { runJessicaTurn } = require('./services/grok');
 
@@ -12,6 +13,7 @@ app.get('/health', (req, res) => {
 });
 
 app.use('/markate/oauth', markateOAuthRoutes);
+app.use('/webhook/ghl', ghlWebhookRoutes);
 
 // Local / staging test endpoint for Milestone 1
 app.post('/test/chat', async (req, res) => {
