@@ -311,6 +311,7 @@ async function bookEstimate({ first_name, last_name, phone, email, address, zip,
     method: 'POST',
     formBody: {
       type: '1',
+      color: '1',
       customer_id: String(customerId),
       name: `Estimate: ${first_name || ''} ${last_name || ''} - ${service || 'Exterior Cleaning'}`.trim(),
       datetime_start,
