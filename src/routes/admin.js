@@ -7,6 +7,7 @@ const {
   answerEscalation,
 } = require('../db');
 const { extractRuleFromFeedback } = require('../services/grok');
+const { listEvents } = require('../services/markate');
 
 const router = express.Router();
 
@@ -409,6 +410,16 @@ router.post('/api/escalations/:id/answer', async (req, res) => {
     ruleOrAnswer: answer,
   });
   res.json({ escalation: esc, ruleId });
+});
+
+router.get('/api/markate/events', async (req, res) => {
+  const { date_start = '2026-12-23', date_end = '2026-12-24' } = req.query;
+  try {
+    const events = await listEvents(String(date_start), String(date_end));
+    res.json({ count: events.length, events });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 module.exports = router;
