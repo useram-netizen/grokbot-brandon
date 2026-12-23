@@ -59,6 +59,13 @@ async function addTag(contactId, tag) {
   });
 }
 
+async function removeTags(contactId, tags) {
+  return ghlRequest(`/contacts/${encodeURIComponent(contactId)}/tags`, {
+    method: 'DELETE',
+    body: JSON.stringify({ tags }),
+  });
+}
+
 async function setContactDnd(contactId, dnd = true) {
   return ghlRequest(`/contacts/${encodeURIComponent(contactId)}`, {
     method: 'PUT',
@@ -105,6 +112,7 @@ module.exports = {
   getContact,
   sendMessage,
   addTag,
+  removeTags,
   setContactDnd,
   notifyOwnerPhone,
 };

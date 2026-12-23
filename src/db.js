@@ -166,11 +166,16 @@ async function answerEscalation(id, ownerAnswer) {
   return rows[0] || null;
 }
 
+async function deleteConversationByContact(contactId) {
+  await pool.query('DELETE FROM conversations WHERE contact_id = $1', [contactId]);
+}
+
 module.exports = {
   pool,
   initDb,
   getConversation,
   upsertConversation,
+  deleteConversationByContact,
   getActiveRules,
   addRule,
   deleteRule,

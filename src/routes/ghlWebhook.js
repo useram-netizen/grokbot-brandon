@@ -2,13 +2,14 @@ const express = require('express');
 const {
   getConversation,
   upsertConversation,
+  deleteConversationByContact,
   createEscalation,
   getPendingEscalations,
   answerEscalation,
   addRule,
 } = require('../db');
 const { runJessicaTurn } = require('../services/grok');
-const { getContact, sendMessage, addTag, setContactDnd, notifyOwnerPhone } = require('../services/ghl');
+const { getContact, sendMessage, addTag, removeTags, setContactDnd, notifyOwnerPhone } = require('../services/ghl');
 const { getSmartSlots, bookEstimate } = require('../services/markate');
 
 const router = express.Router();
@@ -101,6 +102,18 @@ async function processBufferedMessages(conversationId) {
 
     const contactName = `${contact.firstName || ''} ${contact.lastName || ''}`.trim().toLowerCase();
     const tags = Array.isArray(contact.tags) ? contact.tags.map((t) => String(t).toLowerCase()) : [];
+
+    // Allow test contacts (tagged ai-test) to reset their conversation anytime with #reset
+    if (tags.includes('ai-test') && /^#reset$/i.test(combinedText)) {
+      await deleteConversationByContact(contactId);
+      await removeTags(contactId, ['needs-human', 'estimate - scheduled']).catch(() => {});
+      await sendMessage({
+        contactId,
+        type: channel,
+        message: 'Test conversation reset! Send a new message to start fresh.',
+      });
+      return;
+    }
 
     // Guardrails: ignore DnD, needs-human, and AnswerFirst noise
     if (contact.dnd) return;
