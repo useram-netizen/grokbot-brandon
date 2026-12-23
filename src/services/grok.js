@@ -22,6 +22,7 @@ const TOOLS = [
           last_name: { type: 'string' },
           phone: { type: 'string' },
           email: { type: 'string' },
+          city: { type: 'string' },
           address: { type: 'string' },
           zip: { type: 'string' },
           service: { type: 'string' },
@@ -34,15 +35,16 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'get_smart_slots',
-      description: 'Read Markate calendar and return two open 1-hour arrival windows grouped near the lead address/ZIP.',
+      description: 'Read Markate calendar and return open 1-hour arrival windows matching the customer city/area schedule.',
       parameters: {
         type: 'object',
         properties: {
+          city: { type: 'string', description: 'City name, e.g. Missouri City, Sienna, Sugar Land, Bellaire, Houston, Pearland' },
           address: { type: 'string' },
           zip: { type: 'string' },
-          preferred_day: { type: 'string', description: 'Optional day or time preference from customer' },
+          preferred_day: { type: 'string', description: 'Optional day preference from customer' },
         },
-        required: ['address', 'zip'],
+        required: ['city'],
       },
     },
   },
@@ -50,7 +52,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'book_markate_estimate',
-      description: 'Book the confirmed estimate appointment in Markate CRM.',
+      description: 'Book the confirmed estimate appointment in Markate CRM. MUST be called before telling the customer they are booked or on the calendar.',
       parameters: {
         type: 'object',
         properties: {
@@ -61,9 +63,9 @@ const TOOLS = [
           address: { type: 'string' },
           zip: { type: 'string' },
           service: { type: 'string' },
-          selected_slot: { type: 'string', description: 'Exact date and arrival window chosen by customer' },
+          selected_slot: { type: 'string', description: 'Exact day, date, and arrival window chosen by customer' },
         },
-        required: ['first_name', 'last_name', 'phone', 'email', 'address', 'service', 'selected_slot'],
+        required: ['first_name', 'address', 'service', 'selected_slot'],
       },
     },
   },

@@ -4,27 +4,70 @@ const MARKATE_BASE = 'https://www.markate.com';
 const MARKATE_VERSION = '20240601';
 const TIMEZONE = 'America/Chicago';
 
-// Observed estimate windows from Raz N' Shine audit doc
-const WEEKDAY_WINDOWS = [
-  { label: '3:30-4:30 PM', startHour: 15, startMin: 30, endHour: 16, endMin: 30 },
-  { label: '4:30-5:30 PM', startHour: 16, startMin: 30, endHour: 17, endMin: 30 },
-  { label: '5:00-6:00 PM', startHour: 17, startMin: 0, endHour: 18, endMin: 0 },
-  { label: '5:30-6:30 PM', startHour: 17, startMin: 30, endHour: 18, endMin: 30 },
-  { label: '6:00-7:00 PM', startHour: 18, startMin: 0, endHour: 19, endMin: 0 },
-];
+// Brandon's exact weekly area schedule
+const DAILY_SCHEDULE = {
+  Monday: {
+    areas: ['missouri city', 'sienna', '77459', '77489'],
+    windows: [
+      { label: 'between 4pm and 5pm', startHour: 16, startMin: 0, endHour: 17, endMin: 0 },
+      { label: 'between 5pm and 6pm', startHour: 17, startMin: 0, endHour: 18, endMin: 0 },
+    ],
+  },
+  Wednesday: {
+    areas: ['missouri city', 'sienna', '77459', '77489'],
+    windows: [
+      { label: 'between 4pm and 5pm', startHour: 16, startMin: 0, endHour: 17, endMin: 0 },
+      { label: 'between 5pm and 6pm', startHour: 17, startMin: 0, endHour: 18, endMin: 0 },
+    ],
+  },
+  Friday: {
+    areas: ['missouri city', 'sienna', '77459', '77489'],
+    windows: [
+      { label: 'between 4pm and 5pm', startHour: 16, startMin: 0, endHour: 17, endMin: 0 },
+      { label: 'between 5pm and 6pm', startHour: 17, startMin: 0, endHour: 18, endMin: 0 },
+    ],
+  },
+  Sunday: {
+    areas: ['missouri city', 'sienna', '77459', '77489'],
+    windows: [
+      { label: 'between 4pm and 5pm', startHour: 16, startMin: 0, endHour: 17, endMin: 0 },
+      { label: 'between 5pm and 6pm', startHour: 17, startMin: 0, endHour: 18, endMin: 0 },
+    ],
+  },
+  Tuesday: {
+    areas: ['sugar land', 'sugarland', '77478', '77479', '77498'],
+    windows: [
+      { label: 'between 4pm and 5pm', startHour: 16, startMin: 0, endHour: 17, endMin: 0 },
+      { label: 'between 5pm and 6pm', startHour: 17, startMin: 0, endHour: 18, endMin: 0 },
+    ],
+  },
+  Thursday: {
+    areas: ['sugar land', 'sugarland', '77478', '77479', '77498'],
+    windows: [
+      { label: 'between 4pm and 5pm', startHour: 16, startMin: 0, endHour: 17, endMin: 0 },
+      { label: 'between 5pm and 6pm', startHour: 17, startMin: 0, endHour: 18, endMin: 0 },
+    ],
+  },
+  Saturday: {
+    areas: ['bellaire', 'west u', 'west university', 'houston', 'pearland', '77401', '77005', '77025', '77096', '77581', '77584', '77588'],
+    windows: [
+      { label: 'between 9:30am and 10:30am', startHour: 9, startMin: 30, endHour: 10, endMin: 30 },
+      { label: 'between 10:30am and 11:30am', startHour: 10, startMin: 30, endHour: 11, endMin: 30 },
+    ],
+  },
+};
 
-const SATURDAY_WINDOWS = [
-  { label: '8:00-9:00 AM', startHour: 8, startMin: 0, endHour: 9, endMin: 0 },
-  { label: '9:00-10:00 AM', startHour: 9, startMin: 0, endHour: 10, endMin: 0 },
-  { label: '4:00-5:00 PM', startHour: 16, startMin: 0, endHour: 17, endMin: 0 },
-];
-
-// Neighboring service area ZIP clusters around Missouri City, TX
-const AREA_CLUSTERS = [
-  ['77459', '77489', '77583'], // Missouri City, Sienna, Rosharon
-  ['77478', '77479', '77498'], // Sugar Land
-  ['77401', '77005', '77025', '77096'], // Bellaire, West U / SW Houston
-];
+function isUsHoliday(ymd, weekday, monthNum, dayNum) {
+  const mmdd = ymd.slice(5); // MM-DD
+  if (['01-01', '07-04', '12-24', '12-25', '12-31'].includes(mmdd)) return true;
+  // Memorial Day (last Monday of May)
+  if (monthNum === 5 && weekday === 'Monday' && dayNum >= 25) return true;
+  // Labor Day (first Monday of Sept)
+  if (monthNum === 9 && weekday === 'Monday' && dayNum <= 7) return true;
+  // Thanksgiving (4th Thursday of Nov)
+  if (monthNum === 11 && weekday === 'Thursday' && dayNum >= 22 && dayNum <= 28) return true;
+  return false;
+}
 
 async function getValidAccessToken() {
   const tok = await getOAuthToken('markate');
@@ -34,10 +77,7 @@ async function getValidAccessToken() {
 
   const expiresAt = tok.expires_at ? Number(tok.expires_at) : 0;
   const needsRefresh = expiresAt && Date.now() > expiresAt - 5 * 60 * 1000;
-
-  if (!needsRefresh) {
-    return tok.access_token;
-  }
+  if (!needsRefresh) return tok.access_token;
 
   if (!tok.refresh_token) {
     throw new Error('Markate access token expired and no refresh_token is available.');
@@ -103,6 +143,7 @@ function getCentralDateParts(dateObj) {
   return {
     ymd: `${parts.year}-${parts.month}-${parts.day}`,
     weekday: parts.weekday,
+    monthNum: Number(parts.month),
     monthName: dateObj.toLocaleString('en-US', { timeZone: TIMEZONE, month: 'short' }),
     dayNum: Number(parts.day),
   };
@@ -119,16 +160,14 @@ function formatOrdinal(n) {
 }
 
 function toCentralMinutes(datetimeStr) {
-  // Expected format: "YYYY-MM-DD HH:mm:ss"
   const m = String(datetimeStr || '').match(/(\d{2}):(\d{2}):\d{2}/);
   if (!m) return null;
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
-function sameCluster(zipA, zipB) {
-  if (!zipA || !zipB) return false;
-  if (zipA === zipB) return true;
-  return AREA_CLUSTERS.some((cluster) => cluster.includes(zipA) && cluster.includes(zipB));
+function matchesDayArea(dayAreas, queryText) {
+  const q = String(queryText || '').toLowerCase();
+  return dayAreas.some((area) => q.includes(area));
 }
 
 async function listEvents(dateStart, dateEnd) {
@@ -144,46 +183,35 @@ async function deleteEvent(eventId) {
   });
 }
 
-async function getSmartSlots({ address = '', zip = '', preferred_day = '' } = {}) {
-  const cleanZip = String(zip || '').trim().slice(0, 5);
+async function getSmartSlots({ city = '', address = '', zip = '', preferred_day = '' } = {}) {
+  const locationQuery = `${city} ${address} ${zip}`.toLowerCase();
   const now = new Date();
-  const startParts = getCentralDateParts(new Date(now.getTime() + 24 * 60 * 60 * 1000)); // start tomorrow
-  const endDate = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000);
-  const endParts = getCentralDateParts(endDate);
+  const startParts = getCentralDateParts(new Date(now.getTime() + 24 * 60 * 60 * 1000));
+  const endParts = getCentralDateParts(new Date(now.getTime() + 10 * 24 * 60 * 60 * 1000));
 
   const events = await listEvents(startParts.ymd, endParts.ymd);
   const candidates = [];
 
-  for (let offset = 1; offset <= 7; offset++) {
+  for (let offset = 1; offset <= 10; offset++) {
     const d = new Date(now.getTime() + offset * 24 * 60 * 60 * 1000);
     const info = getCentralDateParts(d);
-    if (info.weekday === 'Sunday') continue;
 
-    const windows = info.weekday === 'Saturday' ? SATURDAY_WINDOWS : WEEKDAY_WINDOWS;
+    if (isUsHoliday(info.ymd, info.weekday, info.monthNum, info.dayNum)) continue;
+
+    const schedule = DAILY_SCHEDULE[info.weekday];
+    if (!schedule) continue;
+
+    const areaMatched = matchesDayArea(schedule.areas, locationQuery);
+    if (!areaMatched && locationQuery.trim()) continue;
+
     const dayEvents = events.filter((ev) => String(ev.datetime_start || '').startsWith(info.ymd));
+    let score = areaMatched ? 3 : 1;
 
-    // Area score based on existing jobs that day
-    let areaScore = 1;
-    let matchedZip = null;
-    for (const ev of dayEvents) {
-      const evZip = String(ev.location?.zip || '').trim().slice(0, 5);
-      if (cleanZip && evZip === cleanZip) {
-        areaScore = 3;
-        matchedZip = evZip;
-        break;
-      }
-      if (cleanZip && sameCluster(cleanZip, evZip)) {
-        areaScore = Math.max(areaScore, 2);
-        matchedZip = matchedZip || evZip;
-      }
+    if (preferred_day && info.weekday.toLowerCase().includes(String(preferred_day).trim().toLowerCase())) {
+      score += 2;
     }
 
-    const prefMatch =
-      preferred_day &&
-      info.weekday.toLowerCase().includes(String(preferred_day).trim().toLowerCase());
-    if (prefMatch) areaScore += 2;
-
-    for (const win of windows) {
+    for (const win of schedule.windows) {
       const winStart = win.startHour * 60 + win.startMin;
       const winEnd = win.endHour * 60 + win.endMin;
 
@@ -196,14 +224,9 @@ async function getSmartSlots({ address = '', zip = '', preferred_day = '' } = {}
 
       if (!overlaps) {
         candidates.push({
-          score: areaScore,
+          score,
           ymd: info.ymd,
-          startHour: win.startHour,
-          startMin: win.startMin,
-          endHour: win.endHour,
-          endMin: win.endMin,
-          formatted: `${info.weekday}, ${info.monthName} ${formatOrdinal(info.dayNum)} from ${win.label}`,
-          matchedZip,
+          formatted: `${info.weekday}, ${info.monthName} ${formatOrdinal(info.dayNum)} ${win.label}`,
         });
       }
     }
@@ -211,21 +234,37 @@ async function getSmartSlots({ address = '', zip = '', preferred_day = '' } = {}
 
   candidates.sort((a, b) => b.score - a.score || a.ymd.localeCompare(b.ymd));
 
-  // Pick 2 slots (preferring two different days or distinct times)
   const chosen = [];
   for (const c of candidates) {
     if (chosen.length === 0) {
       chosen.push(c);
-    } else if (chosen.length === 1 && (c.ymd !== chosen[0].ymd || chosen.every((x) => x.formatted !== c.formatted))) {
+    } else if (chosen.length === 1 && c.ymd !== chosen[0].ymd) {
       chosen.push(c);
       break;
     }
   }
+  if (chosen.length < 2 && candidates.length >= 2) {
+    for (const c of candidates) {
+      if (!chosen.some((x) => x.formatted === c.formatted)) {
+        chosen.push(c);
+        if (chosen.length === 2) break;
+      }
+    }
+  }
+
+  if (chosen.length === 0) {
+    return {
+      slots: [],
+      no_open_slots: true,
+      note: 'All matching area windows in the next 10 days are full. Call escalate_to_brandon to see if Brandon can make an exception.',
+      events_checked: events.length,
+    };
+  }
 
   return {
     slots: chosen.map((c) => c.formatted),
-    slot_details: chosen,
-    area_zip: cleanZip || address,
+    no_open_slots: false,
+    area_matched: city || address || zip,
     events_checked: events.length,
   };
 }
@@ -262,46 +301,61 @@ async function findOrCreateCustomer({ first_name, last_name, phone, email, addre
   return created.customer || created;
 }
 
+function to24Hour(hour, ampm) {
+  let h = Number(hour);
+  const ap = String(ampm || '').toUpperCase();
+  if (ap === 'PM' && h < 12) h += 12;
+  if (ap === 'AM' && h === 12) h = 0;
+  return h;
+}
+
 function parseSlotToDatetimes(selectedSlot) {
-  // Match e.g. "Thursday, Dec 24th from 3:30-4:30 PM" or fallback to tomorrow 3:30 PM
   const now = new Date();
   const year = Number(
     new Intl.DateTimeFormat('en-US', { timeZone: TIMEZONE, year: 'numeric' }).format(now)
   );
-  const m = String(selectedSlot || '').match(
-    /([A-Za-z]+)\s+(\d+)(?:st|nd|rd|th)?\s+from\s+(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})\s*(AM|PM)/i
-  );
+  const text = String(selectedSlot || '');
 
-  if (!m) {
-    const fallback = getCentralDateParts(new Date(now.getTime() + 24 * 60 * 60 * 1000));
-    return {
-      datetime_start: `${fallback.ymd} 15:30:00`,
-      datetime_end: `${fallback.ymd} 16:30:00`,
-    };
+  // Resolve target date (Month + Day, or Weekday name like "Thursday")
+  const months = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  const dateMatch = text.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2})(?:st|nd|rd|th)?\b/i);
+  let ymd = null;
+
+  if (dateMatch) {
+    const mon = months[dateMatch[1].slice(0, 3).toLowerCase()];
+    const day = Number(dateMatch[2]);
+    const pad = (n) => String(n).padStart(2, '0');
+    ymd = `${year}-${pad(mon)}-${pad(day)}`;
+  } else {
+    const weekdayMatch = text.match(/\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i);
+    for (let offset = 1; offset <= 10; offset++) {
+      const info = getCentralDateParts(new Date(now.getTime() + offset * 24 * 60 * 60 * 1000));
+      if (weekdayMatch && info.weekday.toLowerCase() === weekdayMatch[1].toLowerCase()) {
+        ymd = info.ymd;
+        break;
+      }
+    }
+    if (!ymd) {
+      ymd = getCentralDateParts(new Date(now.getTime() + 24 * 60 * 60 * 1000)).ymd;
+    }
   }
 
-  const months = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-  const mon = months[m[1].slice(0, 3).toLowerCase()] || 1;
-  const day = Number(m[2]);
-  const ampm = m[7].toUpperCase();
+  // Match "4pm and 5pm", "9:30am and 10:30am", "4:00 to 5:00 PM", or "3:30-4:30 PM"
+  const timeMatch = text.match(
+    /(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:and|to|-)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i
+  );
 
-  let sh = Number(m[3]);
-  const sm = Number(m[4]);
-  let eh = Number(m[5]);
-  const em = Number(m[6]);
-
-  if (ampm === 'PM') {
-    if (eh < 12) eh += 12;
-    if (sh < 12 && sh <= eh - 12 + 12) {
-      // Handle e.g. 3:30-4:30 PM vs 11:00-12:00 PM
-      if (sh <= eh - 12 || sh < 12) sh += 12;
-    }
-  } else if (ampm === 'AM' && sh === 12) {
-    sh = 0;
+  let sh = 16, sm = 0, eh = 17, em = 0;
+  if (timeMatch) {
+    const endAmPm = timeMatch[6];
+    const startAmPm = timeMatch[3] || endAmPm;
+    sh = to24Hour(timeMatch[1], startAmPm);
+    sm = Number(timeMatch[2] || 0);
+    eh = to24Hour(timeMatch[4], endAmPm);
+    em = Number(timeMatch[5] || 0);
   }
 
   const pad = (n) => String(n).padStart(2, '0');
-  const ymd = `${year}-${pad(mon)}-${pad(day)}`;
   return {
     datetime_start: `${ymd} ${pad(sh)}:${pad(sm)}:00`,
     datetime_end: `${ymd} ${pad(eh)}:${pad(em)}:00`,
@@ -344,4 +398,5 @@ module.exports = {
   getSmartSlots,
   findOrCreateCustomer,
   bookEstimate,
+  parseSlotToDatetimes,
 };

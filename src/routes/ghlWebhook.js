@@ -155,8 +155,8 @@ async function processBufferedMessages(conversationId) {
           leadData = { ...leadData, ...args };
           return { saved: true, leadData };
         },
-        get_smart_slots: async ({ address, zip, preferred_day }) =>
-          getSmartSlots({ address, zip, preferred_day }),
+        get_smart_slots: async ({ city, address, zip, preferred_day }) =>
+          getSmartSlots({ city, address, zip, preferred_day }),
         book_markate_estimate: async (args) => {
           bookedEstimate = true;
           return bookEstimate(args);
