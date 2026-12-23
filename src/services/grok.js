@@ -183,4 +183,35 @@ Return ONLY valid JSON.`,
   }
 }
 
-module.exports = { runJessicaTurn, extractRuleFromFeedback, xai, MODEL };
+async function parseAnswerFirstSummary(text) {
+  const response = await xai.chat.completions.create({
+    model: MODEL,
+    messages: [
+      {
+        role: 'user',
+        content: `Parse this AnswerFirst answering service SMS summary into JSON.
+Classify category as one of:
+- "new_lead": calling for a new estimate, service inquiry, or quote
+- "existing_or_reschedule": canceling/rescheduling an existing scheduled service, complaint, or billing/callback for Brandon about an existing issue
+- "vendor_or_spam": salesperson, vendor pitch, marketing/software call, or spam
+
+Return ONLY valid JSON with keys:
+{"category":"new_lead|existing_or_reschedule|vendor_or_spam","first_name":"","last_name":"","phone":"","email":"","request_summary":""}
+
+SMS text:
+"""${text}"""`,
+      },
+    ],
+    temperature: 0.1,
+  });
+
+  const raw = response.choices[0].message.content || '{}';
+  const cleaned = raw.replace(/```json|```/g, '').trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    return { category: 'existing_or_reschedule', first_name: '', last_name: '', phone: '', email: '', request_summary: text };
+  }
+}
+
+module.exports = { runJessicaTurn, extractRuleFromFeedback, parseAnswerFirstSummary, xai, MODEL };

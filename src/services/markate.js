@@ -253,6 +253,7 @@ async function getSmartSlots({ city = '', address = '', zip = '', preferred_day 
   }
 
   if (chosen.length === 0) {
+    console.log(`[Markate] getSmartSlots city="${city}" => NO OPEN SLOTS (events=${events.length})`);
     return {
       slots: [],
       no_open_slots: true,
@@ -261,6 +262,7 @@ async function getSmartSlots({ city = '', address = '', zip = '', preferred_day 
     };
   }
 
+  console.log(`[Markate] getSmartSlots city="${city}" => slots=${JSON.stringify(chosen.map((c) => c.formatted))}`);
   return {
     slots: chosen.map((c) => c.formatted),
     no_open_slots: false,
@@ -381,6 +383,7 @@ async function bookEstimate({ first_name, last_name, phone, email, address, zip,
     },
   });
 
+  console.log(`[Markate] bookEstimate customer=${customerId} start="${datetime_start}" eventId=${eventRes?.event?.id || eventRes?.id || 'ok'}`);
   return {
     booked: true,
     customer_id: customerId,

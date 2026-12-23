@@ -8,8 +8,8 @@ const {
   answerEscalation,
   addRule,
 } = require('../db');
-const { runJessicaTurn } = require('../services/grok');
-const { getContact, sendMessage, addTag, removeTags, setContactDnd, notifyOwnerPhone } = require('../services/ghl');
+const { runJessicaTurn, parseAnswerFirstSummary } = require('../services/grok');
+const { getContact, sendMessage, addTag, removeTags, setContactDnd, notifyOwnerPhone, findOrCreateLeadContact } = require('../services/ghl');
 const { getSmartSlots, bookEstimate } = require('../services/markate');
 
 const router = express.Router();
@@ -68,6 +68,98 @@ function samePhone(a, b) {
   return da.length === 10 && da === dbDigits;
 }
 
+async function handleAnswerFirstSummary(combinedText) {
+  const parsed = await parseAnswerFirstSummary(combinedText);
+  console.log('[AnswerFirst] Parsed:', JSON.stringify({ category: parsed.category, name: `${parsed.first_name || ''} ${parsed.last_name || ''}`.trim(), phone: parsed.phone }));
+  if (parsed.category === 'vendor_or_spam') {
+    console.log('[AnswerFirst] Ignored vendor_or_spam');
+    return;
+  }
+
+  if (parsed.category === 'existing_or_reschedule' || !parsed.phone) {
+    console.log('[AnswerFirst] Forwarding existing_or_reschedule to owner');
+    await notifyOwnerPhone({
+      ownerPhone: process.env.OWNER_PHONE,
+      message: `[AnswerFirst Alert] ${parsed.first_name || ''} ${parsed.last_name || ''} (${parsed.phone || 'no phone'}): ${parsed.request_summary || combinedText}`.trim(),
+    }).catch((e) => console.error('AnswerFirst owner notify error:', e.message));
+    return;
+  }
+
+  // new_lead: find or create customer contact in GHL and have Jessica text them
+  const leadContact = await findOrCreateLeadContact({
+    firstName: parsed.first_name,
+    lastName: parsed.last_name,
+    phone: parsed.phone,
+    email: parsed.email,
+  });
+  if (!leadContact || !leadContact.id) return;
+
+  const leadTags = Array.isArray(leadContact.tags) ? leadContact.tags.map((t) => String(t).toLowerCase()) : [];
+  if (leadContact.dnd || leadTags.includes('needs-human')) return;
+
+  const leadConvId = leadContact.id;
+  const existingConv = await getConversation(leadConvId);
+  if (existingConv && (existingConv.status === 'needs-human' || existingConv.status === 'dnd')) return;
+
+  let leadData = {
+    first_name: parsed.first_name || leadContact.firstName || undefined,
+    last_name: parsed.last_name || leadContact.lastName || undefined,
+    phone: leadContact.phone || parsed.phone || undefined,
+    email: parsed.email || leadContact.email || undefined,
+    ...(existingConv ? existingConv.lead_data : {}),
+  };
+
+  const syntheticPrompt = `[Customer called AnswerFirst answering service. Caller: ${parsed.first_name || ''} ${parsed.last_name || ''}. Summary: ${parsed.request_summary}]`;
+  const updatedMessages = [
+    ...(existingConv ? existingConv.messages : []),
+    { role: 'user', content: syntheticPrompt },
+  ];
+
+  const result = await runJessicaTurn({
+    messages: updatedMessages,
+    leadData,
+    toolHandlers: {
+      update_lead_state: async (args) => {
+        leadData = { ...leadData, ...args };
+        return { saved: true, leadData };
+      },
+      get_smart_slots: async ({ city, address, zip, preferred_day }) =>
+        getSmartSlots({ city, address, zip, preferred_day }),
+      book_markate_estimate: async (args) => bookEstimate(args),
+      escalate_to_brandon: async ({ reason, question, lead_summary }) => {
+        const esc = await createEscalation({
+          conversationId: leadConvId,
+          contactId: leadContact.id,
+          reason: reason || 'AnswerFirst escalation',
+          question: question || parsed.request_summary,
+          leadSummary: lead_summary || JSON.stringify(leadData),
+        });
+        await notifyOwnerPhone({
+          ownerPhone: process.env.OWNER_PHONE,
+          message: `[Raz N' Shine Bot] Escalation #${esc.id}\nQuestion: ${esc.question}\nReason: ${esc.reason}`,
+        }).catch(() => {});
+        return { escalated: true, escalation_id: esc.id };
+      },
+    },
+  });
+
+  if (result.reply) {
+    await sendMessage({ contactId: leadContact.id, type: 'SMS', message: result.reply });
+    updatedMessages.push({ role: 'assistant', content: result.reply });
+    console.log(`[AnswerFirst] Sent Jessica SMS to leadContact=${leadContact.id} escalated=${result.escalated}`);
+  }
+  if (result.escalated) {
+    await addTag(leadContact.id, 'needs-human');
+  }
+  await upsertConversation({
+    conversationId: leadConvId,
+    contactId: leadContact.id,
+    leadData,
+    messages: updatedMessages,
+    status: result.escalated ? 'needs-human' : 'active',
+  });
+}
+
 async function processBufferedMessages(conversationId) {
   const entry = pendingBuffers.get(conversationId);
   if (!entry) return;
@@ -105,6 +197,7 @@ async function processBufferedMessages(conversationId) {
 
     // Allow test contacts (tagged ai-test) to reset their conversation anytime with #reset
     if (tags.includes('ai-test') && /^#reset$/i.test(combinedText)) {
+      console.log(`[GHL] #reset triggered for contact=${contactId}`);
       await deleteConversationByContact(contactId);
       await removeTags(contactId, ['needs-human', 'estimate - scheduled']).catch(() => {});
       await sendMessage({
@@ -115,10 +208,21 @@ async function processBufferedMessages(conversationId) {
       return;
     }
 
-    // Guardrails: ignore DnD, needs-human, and AnswerFirst noise
-    if (contact.dnd) return;
-    if (tags.includes('needs-human')) return;
-    if (contactName.includes('answerfirst')) return;
+    // Handle AnswerFirst SMS summaries (route new leads to Jessica, reschedules to Brandon, ignore vendors)
+    if (contactName.includes('answerfirst') || samePhone(contact.phone, '8558137005')) {
+      await handleAnswerFirstSummary(combinedText);
+      return;
+    }
+
+    // Guardrails: ignore DnD and needs-human
+    if (contact.dnd) {
+      console.log(`[GHL] Skipped contact=${contactId} (dnd=true)`);
+      return;
+    }
+    if (tags.includes('needs-human')) {
+      console.log(`[GHL] Skipped contact=${contactId} (tag=needs-human)`);
+      return;
+    }
 
     let conv = (await getConversation(conversationId)) || {
       conversation_id: conversationId,
@@ -195,6 +299,7 @@ async function processBufferedMessages(conversationId) {
     if (result.reply) {
       await sendMessage({ contactId, type: channel, message: result.reply });
       updatedMessages.push({ role: 'assistant', content: result.reply });
+      console.log(`[GHL] Reply sent to contact=${contactId} escalated=${result.escalated} booked=${bookedEstimate}`);
     }
 
     if (result.escalated) {
@@ -226,6 +331,7 @@ router.post('/', (req, res) => {
   }
 
   // Return 200 OK immediately so GHL never retries
+  console.log(`[GHL] Queued inbound contact=${contactId} conv=${conversationId} channel=${channel} text=${JSON.stringify(effectiveText.slice(0, 80))}`);
   res.status(200).json({ queued: true, conversationId });
 
   const existing = pendingBuffers.get(conversationId);

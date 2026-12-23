@@ -108,6 +108,35 @@ async function notifyOwnerPhone({ ownerPhone, message }) {
   return { sent: true, ownerContactId: ownerContact.id };
 }
 
+async function findOrCreateLeadContact({ firstName, lastName, phone, email }) {
+  const cleanDigits = String(phone || '').replace(/\D/g, '').slice(-10);
+  if (!cleanDigits || cleanDigits.length < 10) return null;
+
+  const locationId = process.env.GHL_LOCATION_ID;
+  const searchPath = locationId
+    ? `/contacts/?locationId=${encodeURIComponent(locationId)}&query=${encodeURIComponent(cleanDigits)}`
+    : `/contacts/?query=${encodeURIComponent(cleanDigits)}`;
+
+  const searchRes = await ghlRequest(searchPath, { method: 'GET' });
+  if (Array.isArray(searchRes.contacts) && searchRes.contacts.length > 0) {
+    return searchRes.contacts[0];
+  }
+
+  if (!locationId) return null;
+  const created = await ghlRequest('/contacts/', {
+    method: 'POST',
+    body: JSON.stringify({
+      locationId,
+      firstName: firstName || '',
+      lastName: lastName || '',
+      phone: `+1${cleanDigits}`,
+      email: email || undefined,
+      tags: ['answerfirst-lead'],
+    }),
+  });
+  return created.contact || created;
+}
+
 module.exports = {
   getContact,
   sendMessage,
@@ -115,4 +144,5 @@ module.exports = {
   removeTags,
   setContactDnd,
   notifyOwnerPhone,
+  findOrCreateLeadContact,
 };
