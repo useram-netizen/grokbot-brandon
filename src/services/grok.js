@@ -35,16 +35,34 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'get_smart_slots',
-      description: 'Read Markate calendar and return open 1-hour arrival windows matching the customer city/area schedule.',
+      description: 'Read Markate calendar and return exact verified open 1-hour arrival windows with day and date matching the customer city/ZIP.',
       parameters: {
         type: 'object',
         properties: {
-          city: { type: 'string', description: 'City name, e.g. Missouri City, Sienna, Sugar Land, Bellaire, Houston, Pearland' },
+          city: { type: 'string', description: 'City name, e.g. Missouri City, Sienna, Sugar Land, Fresno, Richmond, Rosenberg, Pearland, Houston, Bellaire, West U' },
           address: { type: 'string' },
           zip: { type: 'string' },
           preferred_day: { type: 'string', description: 'Optional day preference from customer' },
+          after_date: { type: 'string', description: 'Optional YYYY-MM-DD earliest date if customer is out of town until a specific date' },
+          allow_weekday_for_houston: { type: 'boolean', description: 'Set true only if a Houston/Bellaire customer explicitly says Saturdays do not work' },
+          weekend_only: { type: 'boolean', description: 'Set true if customer can only do weekends' },
         },
-        required: ['city'],
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'lookup_customer_booking',
+      description: 'Look up an existing Markate estimate/appointment by phone, name, or address when a customer asks to reschedule or check their booking.',
+      parameters: {
+        type: 'object',
+        properties: {
+          phone: { type: 'string' },
+          name: { type: 'string' },
+          address: { type: 'string' },
+        },
       },
     },
   },

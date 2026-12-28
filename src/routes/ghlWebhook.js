@@ -10,7 +10,7 @@ const {
 } = require('../db');
 const { runJessicaTurn, parseAnswerFirstSummary } = require('../services/grok');
 const { getContact, sendMessage, addTag, removeTags, setContactDnd, notifyOwnerPhone, findOrCreateLeadContact } = require('../services/ghl');
-const { getSmartSlots, bookEstimate } = require('../services/markate');
+const { getSmartSlots, bookEstimate, lookupBooking } = require('../services/markate');
 
 const router = express.Router();
 
@@ -256,8 +256,6 @@ async function processBufferedMessages(conversationId) {
 
     const updatedMessages = [...conv.messages, { role: 'user', content: combinedText }];
     let leadData = {
-      first_name: contact.firstName || undefined,
-      last_name: contact.lastName || undefined,
       phone: contact.phone || undefined,
       email: contact.email || undefined,
       ...conv.lead_data,
@@ -272,8 +270,8 @@ async function processBufferedMessages(conversationId) {
           leadData = { ...leadData, ...args };
           return { saved: true, leadData };
         },
-        get_smart_slots: async ({ city, address, zip, preferred_day }) =>
-          getSmartSlots({ city, address, zip, preferred_day }),
+        get_smart_slots: async (args) => getSmartSlots(args),
+        lookup_customer_booking: async (args) => lookupBooking({ phone: contact.phone, ...args }),
         book_markate_estimate: async (args) => {
           bookedEstimate = true;
           return bookEstimate(args);

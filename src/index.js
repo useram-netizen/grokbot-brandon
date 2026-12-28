@@ -5,7 +5,7 @@ const ghlWebhookRoutes = require('./routes/ghlWebhook');
 const adminRoutes = require('./routes/admin');
 const { initDb, getConversation, upsertConversation } = require('./db');
 const { runJessicaTurn } = require('./services/grok');
-const { getSmartSlots, bookEstimate } = require('./services/markate');
+const { getSmartSlots, bookEstimate, lookupBooking } = require('./services/markate');
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
@@ -43,8 +43,8 @@ app.post('/test/chat', async (req, res) => {
           leadData = { ...leadData, ...args };
           return { saved: true, leadData };
         },
-        get_smart_slots: async ({ city, address, zip, preferred_day }) =>
-          getSmartSlots({ city, address, zip, preferred_day }),
+        get_smart_slots: async (args) => getSmartSlots(args),
+        lookup_customer_booking: async (args) => lookupBooking(args),
         book_markate_estimate: async (args) => bookEstimate(args),
         escalate_to_brandon: async (args) => ({
           escalated: true,
