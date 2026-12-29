@@ -181,9 +181,11 @@ async function getSmartSlots({
   }
 
   const now = new Date();
+  const todayParts = getCentralDateParts(now);
+  const tomorrowParts = getCentralDateParts(new Date(now.getTime() + 24 * 60 * 60 * 1000));
   const startOffset = 1; // NEVER offer same-day
   const maxOffset = 21;
-  const startParts = getCentralDateParts(new Date(now.getTime() + startOffset * 24 * 60 * 60 * 1000));
+  const startParts = tomorrowParts;
   const endParts = getCentralDateParts(new Date(now.getTime() + maxOffset * 24 * 60 * 60 * 1000));
 
   const events = await listEvents(startParts.ymd, endParts.ymd);
@@ -266,6 +268,8 @@ async function getSmartSlots({
   return {
     slots: chosen.map((c) => c.formatted),
     no_open_slots: false,
+    today_date: `${todayParts.weekday}, ${todayParts.monthName} ${formatOrdinal(todayParts.dayNum)}`,
+    tomorrow_date: `${tomorrowParts.weekday}, ${tomorrowParts.monthName} ${formatOrdinal(tomorrowParts.dayNum)}`,
     area_group: areaGroup,
     events_checked: events.length,
   };
