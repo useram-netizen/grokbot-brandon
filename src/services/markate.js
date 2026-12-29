@@ -163,6 +163,27 @@ async function deleteEvent(eventId) {
   return markateRequest(`/connect/api/v1/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' });
 }
 
+function isWindowBlocked(dayEvents, winStart, winEnd) {
+  const overlapping = dayEvents.filter((ev) => {
+    const evStart = toCentralMinutes(ev.datetime_start);
+    const evEnd = toCentralMinutes(ev.datetime_end);
+    if (evStart === null || evEnd === null) return false;
+    return winStart < evEnd && winEnd > evStart;
+  });
+
+  // Cleaning jobs / work orders / manual blocks always block the slot
+  const hasBlockingJob = overlapping.some(
+    (ev) =>
+      ev.is_type_work_order === true ||
+      ev.is_type_blocked === true ||
+      (ev.work_order_id && String(ev.work_order_id) !== '0')
+  );
+  if (hasBlockingJob) return true;
+
+  // Up to 2 estimates can be scheduled in the same 1-hour block (weekdays & weekends)
+  return overlapping.length >= 2;
+}
+
 async function getSmartSlots({
   city = '',
   address = '',
@@ -171,6 +192,7 @@ async function getSmartSlots({
   after_date = '',
   allow_weekday_for_houston = false,
   weekend_only = false,
+  home_at_4pm = false,
 } = {}) {
   const locationQuery = `${city} ${address} ${zip}`.toLowerCase().trim();
   const areaGroup = classifyArea(locationQuery);
@@ -206,11 +228,16 @@ async function getSmartSlots({
     if (isPearland && info.weekday === 'Saturday') continue;
     if (isPearland && info.weekday === 'Sunday' && !weekend_only) continue;
 
-    const windows = getAllowedWindowsForDay(areaGroup, info.weekday, {
+    let windows = getAllowedWindowsForDay(areaGroup, info.weekday, {
       allowWeekdayFallback: allow_weekday_for_houston,
       allowWeekendOnly: weekend_only,
     });
     if (windows.length === 0) continue;
+
+    // Customer offered 3:30-4:30pm who won't be home until 4:00 -> shift weekday window to 4pm-5pm
+    if (home_at_4pm && info.weekday !== 'Saturday' && info.weekday !== 'Sunday' && areaGroup !== 'houston_sat') {
+      windows = [{ label: 'between 4pm and 5pm', startHour: 16, startMin: 0, endHour: 17, endMin: 0 }];
+    }
 
     const dayEvents = events.filter((ev) => String(ev.datetime_start || '').startsWith(info.ymd));
     let score = 100 - offset; // Soonest valid slot first!
@@ -223,14 +250,7 @@ async function getSmartSlots({
       const winStart = win.startHour * 60 + win.startMin;
       const winEnd = win.endHour * 60 + win.endMin;
 
-      const overlaps = dayEvents.some((ev) => {
-        const evStart = toCentralMinutes(ev.datetime_start);
-        const evEnd = toCentralMinutes(ev.datetime_end);
-        if (evStart === null || evEnd === null) return false;
-        return winStart < evEnd && winEnd > evStart;
-      });
-
-      if (!overlaps) {
+      if (!isWindowBlocked(dayEvents, winStart, winEnd)) {
         candidates.push({
           score,
           ymd: info.ymd,

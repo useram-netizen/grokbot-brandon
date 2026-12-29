@@ -46,6 +46,7 @@ const TOOLS = [
           after_date: { type: 'string', description: 'Optional YYYY-MM-DD earliest date if customer is out of town until a specific date' },
           allow_weekday_for_houston: { type: 'boolean', description: 'Set true only if a Houston/Bellaire customer explicitly says Saturdays do not work' },
           weekend_only: { type: 'boolean', description: 'Set true if customer can only do weekends' },
+          home_at_4pm: { type: 'boolean', description: 'Set true ONLY if a weekday 3:30pm-4:30pm slot was offered and the customer says they are not home until 4:00/4pm (shifts window to between 4pm and 5pm).' },
         },
         required: [],
       },
