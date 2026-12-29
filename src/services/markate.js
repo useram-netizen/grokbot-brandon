@@ -20,7 +20,12 @@ const FORT_BEND_KEYS = [
   '77469', '77471', '77581', '77583', '77584', '77588',
 ];
 
-const AFTERNOON_WINDOWS = [
+const WEEKDAY_AFTERNOON_WINDOWS = [
+  { label: 'between 3:30pm and 4:30pm', startHour: 15, startMin: 30, endHour: 16, endMin: 30 },
+  { label: 'between 4:30pm and 5:30pm', startHour: 16, startMin: 30, endHour: 17, endMin: 30 },
+];
+
+const WEEKEND_AFTERNOON_WINDOWS = [
   { label: 'between 4pm and 5pm', startHour: 16, startMin: 0, endHour: 17, endMin: 0 },
   { label: 'between 5pm and 6pm', startHour: 17, startMin: 0, endHour: 18, endMin: 0 },
 ];
@@ -50,19 +55,18 @@ function getAllowedWindowsForDay(areaGroup, weekday, { allowWeekdayFallback = fa
   if (areaGroup === 'houston_bellaire') {
     if (weekday === 'Saturday') return SATURDAY_MORNING_WINDOWS;
     if (allowWeekdayFallback && ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].includes(weekday)) {
-      return AFTERNOON_WINDOWS;
+      return WEEKDAY_AFTERNOON_WINDOWS;
     }
     return [];
   }
 
   // Missouri City, Sienna, Sugar Land, Fresno, Richmond, Rosenberg, Pearland
-  const isPearland = false;
-  if (['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Sunday'].includes(weekday)) {
-    if (allowWeekendOnly && weekday !== 'Sunday') return [];
-    return AFTERNOON_WINDOWS;
+  if (['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].includes(weekday)) {
+    if (allowWeekendOnly) return [];
+    return WEEKDAY_AFTERNOON_WINDOWS;
   }
-  if (weekday === 'Saturday') {
-    return AFTERNOON_WINDOWS; // Sat 4-6 PM allowed for Sugar Land, Missouri City, Sienna
+  if (weekday === 'Saturday' || weekday === 'Sunday') {
+    return WEEKEND_AFTERNOON_WINDOWS;
   }
   return [];
 }
@@ -198,8 +202,9 @@ async function getSmartSlots({
     if (after_date && info.ymd < after_date) continue;
     if (isUsHoliday(info.ymd, info.weekday, info.monthNum, info.dayNum)) continue;
 
-    // Pearland weekend-only rule (#62): Sunday 4-5pm (not Saturday morning or Sat afternoon)
+    // Pearland (#62): weekday-only by default (3:30-5:30pm); only Sunday 4-5pm if weekend_only
     if (isPearland && info.weekday === 'Saturday') continue;
+    if (isPearland && info.weekday === 'Sunday' && !weekend_only) continue;
 
     const windows = getAllowedWindowsForDay(areaGroup, info.weekday, {
       allowWeekdayFallback: allow_weekday_for_houston,
@@ -210,15 +215,8 @@ async function getSmartSlots({
     const dayEvents = events.filter((ev) => String(ev.datetime_start || '').startsWith(info.ymd));
     let score = 100 - offset; // Soonest valid slot first!
 
-    // Prefer exact area-route day match slightly on weekdays
-    if (areaGroup === 'fort_bend_south') {
-      const isSugarLand = locationQuery.includes('sugar land') || locationQuery.includes('sugarland') || locationQuery.includes('77478') || locationQuery.includes('77479') || locationQuery.includes('77498');
-      if (isSugarLand && ['Tuesday', 'Thursday', 'Saturday'].includes(info.weekday)) score += 3;
-      if (!isSugarLand && ['Monday', 'Wednesday', 'Friday', 'Saturday', 'Sunday'].includes(info.weekday)) score += 3;
-    }
-
     if (preferred_day && info.weekday.toLowerCase().includes(String(preferred_day).trim().toLowerCase())) {
-      score += 25;
+      score += 50;
     }
 
     for (const win of windows) {
@@ -229,7 +227,7 @@ async function getSmartSlots({
         const evStart = toCentralMinutes(ev.datetime_start);
         const evEnd = toCentralMinutes(ev.datetime_end);
         if (evStart === null || evEnd === null) return false;
-        return winStart < evEnd + 15 && winEnd + 15 > evStart;
+        return winStart < evEnd && winEnd > evStart;
       });
 
       if (!overlaps) {

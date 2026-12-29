@@ -35,14 +35,14 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'get_smart_slots',
-      description: 'Read Markate calendar and return exact verified open 1-hour arrival windows with day and date matching the customer city/ZIP.',
+      description: 'Read Markate calendar and return exact verified open 1-hour arrival windows with day and date matching the customer city/ZIP. ONLY pass city/zip if the customer explicitly stated them (never guess from a street name). NEVER mention any day or time in your reply unless this tool returned open slots.',
       parameters: {
         type: 'object',
         properties: {
           city: { type: 'string', description: 'City name, e.g. Missouri City, Sienna, Sugar Land, Fresno, Richmond, Rosenberg, Pearland, Houston, Bellaire, West U' },
           address: { type: 'string' },
           zip: { type: 'string' },
-          preferred_day: { type: 'string', description: 'Optional day preference from customer' },
+          preferred_day: { type: 'string', description: 'Day name if the customer asked for a specific day of the week (e.g. "Saturday", "Sunday", "Monday"). ALWAYS pass this when the customer mentions a preferred day.' },
           after_date: { type: 'string', description: 'Optional YYYY-MM-DD earliest date if customer is out of town until a specific date' },
           allow_weekday_for_houston: { type: 'boolean', description: 'Set true only if a Houston/Bellaire customer explicitly says Saturdays do not work' },
           weekend_only: { type: 'boolean', description: 'Set true if customer can only do weekends' },
@@ -139,6 +139,31 @@ async function runJessicaTurn({ messages, leadData, toolHandlers }) {
       const fnName = tc.function.name;
       const args = JSON.parse(tc.function.arguments || '{}');
       if (fnName === 'escalate_to_brandon') escalated = true;
+
+      if (fnName === 'get_smart_slots') {
+        const knownText = [
+          ...messages.filter((m) => m.role === 'user').map((m) => String(m.content || '')),
+          leadData?.address || '',
+          leadData?.city || '',
+          leadData?.zip || '',
+        ].join(' ').toLowerCase();
+        if (args.city) {
+          const c = String(args.city).trim().toLowerCase();
+          if (!knownText.includes(c) && !(c === 'missouri city' && knownText.includes('mo city'))) {
+            args.city = '';
+          }
+        }
+        if (args.zip && !knownText.includes(String(args.zip).trim().toLowerCase())) {
+          args.zip = '';
+        }
+        if (args.address) {
+          args.address = String(args.address)
+            .replace(/\b\d{5}\b/g, (z) => (knownText.includes(z) ? z : ''))
+            .replace(/\b(missouri city|sugar land|pearland|sienna|fresno|arcola|rosharon|richmond|rosenberg|fulshear|stafford|meadows place|bellaire|west u|west university|meyerland|galleria|memorial|katy|houston|spring|cypress)\b/gi, (c) => (knownText.includes(c.toLowerCase()) ? c : ''))
+            .replace(/\s+,/g, ',')
+            .trim();
+        }
+      }
 
       const handler = toolHandlers[fnName];
       const result = handler
