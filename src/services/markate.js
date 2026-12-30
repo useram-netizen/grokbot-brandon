@@ -37,7 +37,7 @@ const SATURDAY_MORNING_WINDOWS = [
 
 function isUsHoliday(ymd, weekday, monthNum, dayNum) {
   const mmdd = ymd.slice(5);
-  if (['01-01', '07-04', '12-24', '12-25', '12-31'].includes(mmdd)) return true;
+  if (['01-01', '07-04', '12-24', '12-25'].includes(mmdd)) return true;
   if (monthNum === 5 && weekday === 'Monday' && dayNum >= 25) return true; // Memorial Day
   if (monthNum === 9 && weekday === 'Monday' && dayNum <= 7) return true; // Labor Day
   if (monthNum === 11 && weekday === 'Thursday' && dayNum >= 22 && dayNum <= 28) return true; // Thanksgiving
@@ -163,13 +163,39 @@ async function deleteEvent(eventId) {
   return markateRequest(`/connect/api/v1/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' });
 }
 
-function isWindowBlocked(dayEvents, winStart, winEnd) {
+const NEIGHBORHOOD_KEYS = [
+  'sugar creek', 'greatwood', 'new territory', 'riverstone', 'sienna',
+  'quail valley', 'first colony', 'sweetwater', 'avalon', 'telfair',
+  'commonwealth', 'lake olympia', 'brightwater', 'shadow creek', 'silverlake',
+];
+
+function extractZip(text) {
+  const m = String(text || '').match(/\b(77\d{3})\b/);
+  return m ? m[1] : '';
+}
+
+function extractNeighborhood(text) {
+  const q = String(text || '').toLowerCase();
+  return NEIGHBORHOOD_KEYS.find((n) => q.includes(n)) || '';
+}
+
+function isSameCloseArea(ev, customerCtx) {
+  const evZip = extractZip(`${ev.location?.zip || ''} ${ev.location?.address || ''} ${ev.customer?.display_name || ''}`);
+  const evHood = extractNeighborhood(`${ev.location?.address || ''} ${ev.customer?.display_name || ''} ${ev.name || ''}`);
+  if (customerCtx.zip && evZip && customerCtx.zip === evZip) return true;
+  if (customerCtx.neighborhood && evHood && customerCtx.neighborhood === evHood) return true;
+  return false;
+}
+
+function isWindowBlocked(dayEvents, winStart, winEnd, customerCtx = {}) {
   const overlapping = dayEvents.filter((ev) => {
     const evStart = toCentralMinutes(ev.datetime_start);
     const evEnd = toCentralMinutes(ev.datetime_end);
     if (evStart === null || evEnd === null) return false;
     return winStart < evEnd && winEnd > evStart;
   });
+
+  if (overlapping.length === 0) return false;
 
   // Cleaning jobs / work orders / manual blocks always block the slot
   const hasBlockingJob = overlapping.some(
@@ -180,8 +206,10 @@ function isWindowBlocked(dayEvents, winStart, winEnd) {
   );
   if (hasBlockingJob) return true;
 
-  // Up to 2 estimates can be scheduled in the same 1-hour block (weekdays & weekends)
-  return overlapping.length >= 2;
+  if (overlapping.length >= 2) return true;
+
+  // 1 existing estimate: only allow a 2nd estimate if same ZIP or same neighborhood (~5 min apart)
+  return !isSameCloseArea(overlapping[0], customerCtx);
 }
 
 async function getSmartSlots({
@@ -209,10 +237,18 @@ async function getSmartSlots({
   const now = new Date();
   const todayParts = getCentralDateParts(now);
   const tomorrowParts = getCentralDateParts(new Date(now.getTime() + 24 * 60 * 60 * 1000));
-  const startOffset = 1; // NEVER offer same-day
-  const maxOffset = 21;
-  const startParts = tomorrowParts;
+  let startOffset = 1; // NEVER offer same-day
+  if (after_date && after_date > tomorrowParts.ymd) {
+    const diffDays = Math.ceil((new Date(`${after_date}T12:00:00Z`) - new Date(`${todayParts.ymd}T12:00:00Z`)) / (24 * 60 * 60 * 1000));
+    if (diffDays > 1) startOffset = diffDays;
+  }
+  const maxOffset = startOffset + 21;
+  const startParts = getCentralDateParts(new Date(now.getTime() + startOffset * 24 * 60 * 60 * 1000));
   const endParts = getCentralDateParts(new Date(now.getTime() + maxOffset * 24 * 60 * 60 * 1000));
+  const customerCtx = {
+    zip: extractZip(`${zip} ${address}`),
+    neighborhood: extractNeighborhood(`${city} ${address}`),
+  };
 
   const events = await listEvents(startParts.ymd, endParts.ymd);
   const candidates = [];
@@ -250,7 +286,7 @@ async function getSmartSlots({
       const winStart = win.startHour * 60 + win.startMin;
       const winEnd = win.endHour * 60 + win.endMin;
 
-      if (!isWindowBlocked(dayEvents, winStart, winEnd)) {
+      if (!isWindowBlocked(dayEvents, winStart, winEnd, customerCtx)) {
         candidates.push({
           score,
           ymd: info.ymd,
