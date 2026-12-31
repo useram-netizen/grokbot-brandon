@@ -95,7 +95,7 @@ async function handleAnswerFirstSummary(combinedText) {
   if (!leadContact || !leadContact.id) return;
 
   const leadTags = Array.isArray(leadContact.tags) ? leadContact.tags.map((t) => String(t).toLowerCase()) : [];
-  if (leadContact.dnd || leadTags.includes('needs-human')) return;
+  if (leadContact.dnd || leadTags.includes('needs-human') || leadTags.includes('facebook')) return;
 
   const leadConvId = leadContact.id;
   const existingConv = await getConversation(leadConvId);
@@ -219,8 +219,8 @@ async function processBufferedMessages(conversationId) {
       console.log(`[GHL] Skipped contact=${contactId} (dnd=true)`);
       return;
     }
-    if (tags.includes('needs-human')) {
-      console.log(`[GHL] Skipped contact=${contactId} (tag=needs-human)`);
+    if (tags.includes('needs-human') || tags.includes('facebook')) {
+      console.log(`[GHL] Skipped contact=${contactId} (tag=needs-human/facebook)`);
       return;
     }
 
