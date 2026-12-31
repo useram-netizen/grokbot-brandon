@@ -65,7 +65,7 @@ function getAllowedWindowsForDay(areaGroup, weekday, { allowWeekdayFallback = fa
     if (allowWeekendOnly) return [];
     return WEEKDAY_AFTERNOON_WINDOWS;
   }
-  if (weekday === 'Saturday' || weekday === 'Sunday') {
+  if (weekday === 'Saturday') {
     return WEEKEND_AFTERNOON_WINDOWS;
   }
   return [];
@@ -260,14 +260,16 @@ async function getSmartSlots({
     if (after_date && info.ymd < after_date) continue;
     if (isUsHoliday(info.ymd, info.weekday, info.monthNum, info.dayNum)) continue;
 
-    // Pearland (#62): weekday-only by default (3:30-5:30pm); only Sunday 4-5pm if weekend_only
-    if (isPearland && info.weekday === 'Saturday') continue;
-    if (isPearland && info.weekday === 'Sunday' && !weekend_only) continue;
+    // Pearland: weekday-only (no Saturday/Sunday estimates); if weekend_only requested, offer latest 4:30-5:30pm weekday slot first
+    if (isPearland && (info.weekday === 'Saturday' || info.weekday === 'Sunday')) continue;
 
     let windows = getAllowedWindowsForDay(areaGroup, info.weekday, {
       allowWeekdayFallback: allow_weekday_for_houston,
-      allowWeekendOnly: weekend_only,
+      allowWeekendOnly: isPearland ? false : weekend_only,
     });
+    if (isPearland && weekend_only) {
+      windows = WEEKDAY_AFTERNOON_WINDOWS.filter((w) => w.startHour === 16 && w.startMin === 30);
+    }
     if (windows.length === 0) continue;
 
     // Customer offered 3:30-4:30pm who won't be home until 4:00 -> shift weekday window to 4pm-5pm

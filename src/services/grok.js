@@ -35,7 +35,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'get_smart_slots',
-      description: 'Read Markate calendar and return exact verified open 1-hour arrival windows with day and date matching the customer city/ZIP. ONLY pass city/zip if the customer explicitly stated them (never guess from a street name). NEVER mention any day or time in your reply unless this tool returned open slots.',
+      description: 'Read Markate calendar and return exact verified open 1-hour arrival windows with day and date matching the customer city/ZIP. ONLY pass city/zip if the customer explicitly stated them (never guess from a street name). ALWAYS offer slots[0] (the first/soonest slot) unless the customer asked for a different day. NEVER mention any day or time in your reply unless this tool returned open slots.',
       parameters: {
         type: 'object',
         properties: {
@@ -116,6 +116,14 @@ async function runJessicaTurn({ messages, leadData, toolHandlers }) {
   ];
 
   let escalated = false;
+  let lastSlotResult = null;
+  const knownLocationText = [
+    ...messages.filter((m) => m.role === 'user').map((m) => String(m.content || '')),
+    leadData?.address || '',
+    leadData?.city || '',
+    leadData?.zip || '',
+  ].join(' ').toLowerCase();
+  const hasKnownCityOrZip = /\b(77\d{3}|missouri city|mo city|sugar land|sugarland|pearland|sienna|fresno|arcola|rosharon|richmond|rosenberg|fulshear|stafford|meadows place|bellaire|west u|west university|meyerland|galleria|memorial|katy|houston|spring|cypress)\b/i.test(knownLocationText);
 
   for (let step = 0; step < 5; step++) {
     const response = await xai.chat.completions.create({
@@ -130,8 +138,37 @@ async function runJessicaTurn({ messages, leadData, toolHandlers }) {
     conversation.push(msg);
 
     if (!msg.tool_calls || msg.tool_calls.length === 0) {
+      let replyText = msg.content || '';
+      const mentionsDayOrTime = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}(:\d{2})?\s*(am|pm))\b/i.test(replyText);
+      if ((!hasKnownCityOrZip || lastSlotResult?.unknown_area) && mentionsDayOrTime && (!lastSlotResult || lastSlotResult.unknown_area || lastSlotResult.slots?.length === 0)) {
+        conversation.push({
+          role: 'system',
+          content: 'BLOCKED: You do NOT have a verified city or ZIP yet. Rewrite your reply with ZERO days, dates, or times. Only answer their question and ask for their full street address with city or ZIP.',
+        });
+        const retry = await xai.chat.completions.create({
+          model: MODEL,
+          messages: conversation,
+          temperature: 0.1,
+        });
+        replyText = retry.choices?.[0]?.message?.content || replyText;
+      } else if (lastSlotResult?.slots?.length > 0 && mentionsDayOrTime) {
+        const offeredDays = lastSlotResult.slots.map((s) => s.split(',')[0].toLowerCase());
+        const mentionedDay = replyText.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i)?.[1]?.toLowerCase();
+        if (mentionedDay && !offeredDays.includes(mentionedDay)) {
+          conversation.push({
+            role: 'system',
+            content: `BLOCKED: ${mentionedDay} was NOT returned by get_smart_slots! Rewrite your reply offering ONLY ${lastSlotResult.slots[0]} (and explain Pearland is weekday-only if they asked for weekends).`,
+          });
+          const retry = await xai.chat.completions.create({
+            model: MODEL,
+            messages: conversation,
+            temperature: 0.1,
+          });
+          replyText = retry.choices?.[0]?.message?.content || replyText;
+        }
+      }
       return {
-        reply: msg.content || '',
+        reply: replyText,
         escalated,
       };
     }
@@ -170,6 +207,7 @@ async function runJessicaTurn({ messages, leadData, toolHandlers }) {
       const result = handler
         ? await handler(args)
         : { error: `No handler registered for ${fnName}` };
+      if (fnName === 'get_smart_slots') lastSlotResult = result;
 
       conversation.push({
         role: 'tool',
